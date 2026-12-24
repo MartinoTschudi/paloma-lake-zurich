@@ -111,7 +111,7 @@ export class FoamSim {
   }
   // cx, cz: centre in the world; near: the near window's picture; boat: x, z relative to the centre, cos, sin; span: near centre relative to ours, half its size
   step(dt, time, cx, cz, near, noise, boat, wind) {
-    const g = this.gpu, gl = g.gl, s = this.size, c = near.center, p = this.pass, n = this.count;
+    const g = this.gpu, gl = g.gl, s = this.size, c = near.center, p = this.pass, n = this.count; if (!this.linked && !this.dn) this.dn = 1;      // the very first step draws a drop of nothing: the driver builds a pass when it is first drawn, and the first real spray is no time to wait for that
     g.into(this.b.frame, 0, 0, this.n, this.n); g.bind(0, this.a.tex, true); g.bind(1, near.out.tex, true); g.bind(2, noise);
     p.use().i('uN', this.n).i('uCount', n).f('uL', s).f('uDt', dt).f('uTime', time).f4('uC', fract(cx / s), fract(cz / s), wind[0], wind[1]).f4('uSpan', c.x - cx, c.z - cz, 0.485 * near.size, 0).f4('uBoat', boat[0], boat[1], boat[2], boat[3]);
     p.f4('uNearMap', fract(cx / near.size), fract(cz / near.size), 1 / near.size, 0).f4('uOff', fract(cx / TILE_A), fract(cz / TILE_A), fract(cx / TILE_B), fract(cz / TILE_B)).f2('uOffC', fract((COS_C * cx - SIN_C * cz) / TILE_C), fract((SIN_C * cx + COS_C * cz) / TILE_C));

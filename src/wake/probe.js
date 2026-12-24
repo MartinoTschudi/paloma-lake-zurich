@@ -29,7 +29,7 @@ void main() { vec2 c = floor(gl_FragCoord.xy) * 2.0; outColor = vec4(height(c), 
 export class Probe {
   constructor(gpu, windows, full, rate = 20) {
     this.wait = 1 / rate; this.next = 0; this.gain = 0; this.track = new Float64Array(3 * TRACK).fill(1e9); this.points = 0;
-    this.ready = false; this.gpu = gpu; this.windows = windows; const gl = this.gl = gpu.gl; this.now = gpu.target(NX / 2, NZ / 2, full ? 'RGBA32F' : 'RGBA16F'); this.pass = new Program(gpu, FS, ['uNear', 'uS']);
+    this.ready = this.drawn = false; this.gpu = gpu; this.windows = windows; const gl = this.gl = gpu.gl; this.now = gpu.target(NX / 2, NZ / 2, full ? 'RGBA32F' : 'RGBA16F'); this.pass = new Program(gpu, FS, ['uNear', 'uS']);
     const S = () => ({ h: new Float32Array(NX * NZ), pose: new Float64Array(5) }); this.last = S(); this.before = S(); this.raw = new Float32Array(NX * NZ);                    // pose: x, z, cos, sin, time
     this.slots = []; for (let i = 0; i < RING; i++) { const b = gl.createBuffer(); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, b); gl.bufferData(gl.PIXEL_PACK_BUFFER, this.raw.byteLength, gl.STREAM_READ); this.slots.push({ buffer: b, sync: null, pose: new Float64Array(5) }); }
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); this.head = 0; this.tail = 0; this.cur = new Float64Array(5); this.latency = 0; this.fresh = 0;
@@ -42,10 +42,11 @@ export class Probe {
   }
   // Take the picture and start copying it into a buffer. If the GPU has not finished the earlier ones, skip this one instead of waiting.
   take(x, z, c, s, time) {
-    if (!this.near || time < this.next || this.head - this.tail >= RING - 1) return; this.next = Math.max(this.next + this.wait, time - 0.5 * this.wait); const g = this.gpu, gl = this.gl, { near, ghost } = this.windows, slot = this.slots[this.head % RING], q = slot.pose;
+    const warm = !this.drawn; if (!warm && (!this.near || time < this.next || this.head - this.tail >= RING - 1)) return; const g = this.gpu, gl = this.gl, { near, ghost } = this.windows, slot = this.slots[this.head % RING], q = slot.pose;
     g.into(this.now.frame, 0, 0, this.now.w, this.now.h); g.bind(0, near.out.tex, true); g.bind(1, this.windows.s.tex);
     this.pass.use().f4('uPose', 0, 0, c, s).f4('uMaps', fract(x / near.size), fract(z / near.size), fract(x / ghost.size), fract(z / ghost.size)).f2('uInv', 1 / near.size, 1 / ghost.size).i4('uAt', ghost.x, ghost.y, ghost.n, 0); g.draw();
-    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, slot.buffer); gl.readPixels(0, 0, this.now.w, this.now.h, gl.RGBA, gl.FLOAT, 0); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+    if (warm) { this.drawn = true; return; }                     // drawn once at the start for nothing, so that the driver builds the pass then and not when the boat first meets her own waves
+    this.next = Math.max(this.next + this.wait, time - 0.5 * this.wait); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, slot.buffer); gl.readPixels(0, 0, this.now.w, this.now.h, gl.RGBA, gl.FLOAT, 0); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
     slot.sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); q[0] = x; q[1] = z; q[2] = c; q[3] = s; q[4] = time; this.head++;
   }
   // Once a frame: where the boat is now, and whatever has arrived.

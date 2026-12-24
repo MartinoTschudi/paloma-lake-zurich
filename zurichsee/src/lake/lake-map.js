@@ -225,7 +225,7 @@ export class LakeMap {
 
   // ---- For shaders ------------------------------------------------------------------------------------------------------------
   // {map, fine, uniforms}: add the uniforms to a material and lakeGLSL to its shader. The same object at every call.
-  texture(renderer, opts = {}) { if (!this._Texture) throw new Error('LakeMap.texture needs a browser and LakeMap.load'); return this.tex ??= new this._Texture(this, renderer, opts); }
+  texture(renderer, opts = {}) { if (!this._Texture) throw new Error('LakeMap.texture needs a browser and LakeMap.load'); if (this.tex && this.tex.renderer !== renderer) { this.tex.dispose(); this.tex = null; } return this.tex ??= new this._Texture(this, renderer, opts); }       // after a change of the picture quality the chip starts empty, and the map of the whole lake has let go of its numbers
   setOrigin(x, z) { this.tex?.setOrigin(x, z); }             // render space, like every other module
   update(x, z) { this.tex?.update(x, z); }                   // once per frame with the position of the boat: moves the fine window
   dispose() { this.tex?.dispose(); this.tex = null; }

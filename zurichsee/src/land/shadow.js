@@ -54,6 +54,7 @@ export class LandShadow {
 
   // boat: {x, z, vx, vz} world. collect(cascade, plan, out): fills out with {object, triangles}. now: draw everything at once (behind the start screen).
   update(dt, sun, boat, collect, now = false) {
+    if (now && this.job) { const m = this.job.m; m.dirty = true; m.since = 1e3; this.job = null; this.list.length = 0; }        // begun before the last tiles came (the first picture is drawn while they are under way): start again with all of them
     this.drawnNow = 0; for (const m of this.maps) m.since += dt; if (sun.y < -0.05) { for (const m of this.maps) this.u.uLandShadeL.value[m.i].z = 0; return; }
     do { if (!this.job && !this.#begin(sun, boat, collect, now)) return; this.#work(now); } while (now);
   }
@@ -63,7 +64,7 @@ export class LandShadow {
       const lead = m.i === 0 ? 2.0 : 6, x = boat.x + (boat.vx || 0) * lead, z = boat.z + (boat.vz || 0) * lead, moved = Math.hypot(x - m.at[0], z - m.at[1]) / (m.half * MOVE[m.i]), turned = m.drawn ? (1 - m.sun.dot(sun)) / (1 - TURN[m.i]) : 0;
       const need = !m.drawn ? 100 - m.i : Math.max(moved > 1 ? moved + 1 : 0, turned > 1 ? 2 + Math.min(turned, 20) - 0.3 * m.i : 0, m.dirty && m.since > (now ? 0 : REST[m.i]) ? 1 : 0); if (need > most) { most = need; best = m; m.next = [x, z]; }
     }
-    if (!best) return false; const m = best, plan = this.#plan(m, sun, ...m.next); this.list.length = 0; collect(m.i, plan, this.list); m.dirty = false; this.job = { m, plan, sun: sun.clone(), at: m.next, next: 0 }; return true;
+    if (!best) return false; const m = best, plan = this.#plan(m, sun, ...m.next); this.list.length = 0; collect(m.i, plan, this.list); m.dirty = false; m.at = m.next; this.job = { m, plan, sun: sun.clone(), at: m.next, next: 0 }; return true;        // at: from now on touch() asks about the new place, or tiles that come while the map is being drawn would be forgotten
   }
   #work(now) {
     const { m, plan, next } = this.job, r = this.renderer, g = this.group, L = this.limit, list = this.list; let i = next, sum = 0; g.children.length = 0;

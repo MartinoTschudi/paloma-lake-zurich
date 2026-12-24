@@ -10,21 +10,25 @@ import { SHORE_ZONE } from './lake-swell.js';
 import { lakeMirrorGLSL } from './lake-mirror.js';
 import { LAKE_WATER, INDEX } from './optics.js';
 
-const GRID = { low: [200, 150, 0.045], medium: [360, 260, 0.024], high: [620, 420, 0.0132] };   // most rings outwards, spokes across the view, ring spacing near the camera as a share of the distance
+// Most rings outwards, spokes across the view, ring spacing near the camera as a share of the distance. The chip shades whole blocks of 2 x 2 pixels
+// per triangle, so narrow cells make it pay twice for a pixel; and the wake is known every 9 cm only.
+const GRID = { low: [200, 150, 0.045], medium: [360, 260, 0.024], high: [520, 320, 0.017] };
+const FAR = 1.5;                                      // pixels between two rings far out. With 3.5 the streaks of calm water there fell into dashes
 const R_MAX = 24000, EARTH = 6371000 * BEND;          // m; no shore of the lower lake is further away. The land sinks by the same radius.
 const FILM = 0.022;                                   // m by which the mesh stands higher close to a shore: the strip that the lap keeps wet
 const f1 = x => { const s = String(+x.toPrecision(8)); return /[.e]/.test(s) ? s : s + '.0'; }, v3 = a => `vec3(${a.map(f1).join(', ')})`;
 
 const VS = /* glsl */`
-in vec3 position;            // x: number of the ring, y: -1..1 across
+in vec2 position;            // number of the ring, number of the spoke
 uniform mat4 projectionMatrix, viewMatrix, uBoatInv;
-uniform vec2 uCenter; uniform float uYaw, uHalf, uAngStep; uniform vec4 uRings;
+uniform vec2 uCenter; uniform float uYaw, uHalf, uAngStep; uniform vec4 uRings; uniform vec3 uRingsOut;
 out vec2 vP; out vec2 vW; out vec3 vPos; out vec4 vShore;                  // vShore: slope of the lap (x, z), its height, height of the wet film
 ${'OCEAN'}
 ${'WAKE'}
 void main() {
-  // Rings are spaced r (a + b r): in proportion to the distance near by, one and a half pixels apart far out. Finer ones would cost and not show.
-  float e = uRings.z * exp(uRings.w * (position.x - 1.0)), r = position.x < 0.5 ? 0.0 : uRings.x * e / max(1.0 - uRings.y * e, 1e-6), a = uYaw + position.y * uHalf;
+  // Rings are spaced r (a + b r): in proportion to the distance near by, FAR pixels apart far out. Finer ones would cost and not show.
+  // Beyond uRingsOut.y^2 metres they are closer again, r = square of an even step: a longer one would cut through the bulge of the earth and lower the far shore line.
+  float e = uRings.z * exp(uRings.w * (position.x - 1.0)), j = position.x - uRingsOut.x, o = uRingsOut.y + uRingsOut.z * j, r = position.x < 0.5 ? 0.0 : j > 0.0 ? o * o : uRings.x * e / max(1.0 - uRings.y * e, 1e-6), a = uYaw + (position.y * SPOKE - 1.0) * uHalf;
   vec2 p = uCenter + r * vec2(sin(a), -cos(a));
   float cell = max(r * max(uRings.x + uRings.y * r, uAngStep), 0.004);
   vec3 d = oceanDisplacement(p, cell, 0.0); vW = p + d.xz; vec3 k = wakeDisplacement(vW, cell);   // the wake belongs to the place where the water is now
@@ -61,7 +65,9 @@ float hullHalf(float z, float y) {
 // how much of the sun the hull hides from a point on the water
 float hullShadow(vec3 b, vec3 l) {
   if (l.y < 0.02 || max(abs(b.x), abs(b.z) - 2.0) > 14.0) return 1.0;
-  float s = 0.0, top = (1.02 - b.y) / l.y;
+  // Most rays towards the sun never cross the box around the hull: those are lit, and the eight looks below are saved.
+  float s = 0.0, top = (1.02 - b.y) / l.y; vec2 e = vec2(HULL_WIDE + 0.02 + 0.012 * max(top, 0.0), 0.5 * (uHullBox.y - uHullBox.x)), o = vec2(b.x, b.z - 0.5 * (uHullBox.x + uHullBox.y)), d = l.xz + step(abs(l.xz), vec2(1e-5)) * 2e-5, t0 = min((-e - o) / d, (e - o) / d), t1 = max((-e - o) / d, (e - o) / d);
+  if (max(max(t0.x, t0.y), 0.0) > min(min(t1.x, t1.y), top)) return 1.0;
   const int N = TIER == 0 ? 4 : 8; for (int i = 0; i < N; i++) { float t = top * (float(i) + 0.4) / float(N); vec3 q = b + l * t; float h = hullHalf(q.z, q.y); if (h > 0.0) s = max(s, smoothstep(-0.02 - 0.01 * t, 0.03 + 0.012 * t, h - abs(q.x))); }
   return 1.0 - s;
 }
@@ -216,18 +222,18 @@ void main() {
 export class WaterSurface {
   // swell: LakeSwell; mirror: LakeMirror; bed: LakeBed; landShadow: {glsl, uniforms} with float landShadow(vec3 pos), at most 3 samplers
   constructor({ quality = 'high', ocean, wake, sky, hull, foamTexture, swell = null, mirror, bed, landShadow = null }) {
-    const [nr, na, near] = GRID[quality]; this.nr = nr; this.na = na; this.near = near;
-    const pos = new Float32Array((nr + 1) * (na + 1) * 3), idx = new Uint32Array(nr * na * 6); let k = 0;
-    for (let i = 0; i <= nr; i++) for (let j = 0; j <= na; j++) { pos[k++] = i; pos[k++] = 2 * j / na - 1; pos[k++] = 0; }
+    this.mirror = mirror; const [nr, na, near] = GRID[quality]; this.nr = nr; this.na = na; this.near = near;
+    const pos = new Uint16Array((nr + 1) * (na + 1) * 2), idx = new ((nr + 1) * (na + 1) < 65535 ? Uint16Array : Uint32Array)(nr * na * 6); let k = 0;
+    for (let i = 0; i <= nr; i++) for (let j = 0; j <= na; j++) { pos[k++] = i; pos[k++] = j; }
     k = 0; for (let i = 0; i < nr; i++) for (let j = 0; j < na; j++) { const a = i * (na + 1) + j, b = a + na + 1; idx[k++] = a; idx[k++] = a + 1; idx[k++] = b; idx[k++] = b; idx[k++] = a + 1; idx[k++] = b + 1; }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setIndex(new THREE.BufferAttribute(idx, 1));
-    const h = hull.halfBeam, half = new Uint16Array(h.nz * h.ny); for (let y = 0; y < h.ny; y++) for (let z = 0; z < h.nz; z++) half[y * h.nz + z] = THREE.DataUtils.toHalfFloat(h.rows[y][z]);
+    const g = new THREE.BufferGeometry(), sent = function () { this.array = null; }; g.setAttribute('position', new THREE.BufferAttribute(pos, 2).onUpload(sent)); g.setIndex(new THREE.BufferAttribute(idx, 1).onUpload(sent)); g.boundingSphere = new THREE.Sphere();      // 4 MB that only the chip needs
+    const h = hull.halfBeam, wide = Math.max(...h.rows.map(q => Math.max(...q))), half = new Uint16Array(h.nz * h.ny); for (let y = 0; y < h.ny; y++) for (let z = 0; z < h.nz; z++) half[y * h.nz + z] = THREE.DataUtils.toHalfFloat(h.rows[y][z]);
     const map = new THREE.DataTexture(half, h.nz, h.ny, THREE.RedFormat, THREE.HalfFloatType); map.minFilter = map.magFilter = THREE.LinearFilter; map.needsUpdate = true; this.hullMap = map;
     const U = v => ({ value: v }), parts = stage => ({ OCEAN: Ocean.oceanGLSL(quality, stage, swell), WAKE: Wake.wakeGLSL(quality), SKY: Air.skyGLSL(quality), MIRROR: lakeMirrorGLSL(quality), SHADOW: landShadow?.glsl ?? 'float landShadow(vec3 pos) { return 1.0; }' });
-    const fill = (s, stage) => { const p = parts(stage); return `#define TIER ${{ low: 0, medium: 1, high: 2 }[quality]}\n` + s.replace(/^(OCEAN|WAKE|SKY|MIRROR|SHADOW)$/gm, (_, n) => p[n]); };
+    const fill = (s, stage) => { const p = parts(stage); return `#define TIER ${{ low: 0, medium: 1, high: 2 }[quality]}\n` + s.replace(/^(OCEAN|WAKE|SKY|MIRROR|SHADOW)$/gm, (_, n) => p[n]).replace('HULL_WIDE', f1(wide)).replace('SPOKE', f1(2 / na)); };
     this.uniforms = {
       ...ocean.uniforms, ...wake.uniforms, ...sky.uniforms, ...swell?.uniforms, ...mirror.uniforms, ...bed.uniforms, ...landShadow?.uniforms,
-      uCenter: U(new THREE.Vector2()), uYaw: U(0), uHalf: U(1), uRings: U(new THREE.Vector4()), uAngStep: U(0),
+      uCenter: U(new THREE.Vector2()), uYaw: U(0), uHalf: U(1), uRings: U(new THREE.Vector4()), uRingsOut: U(new THREE.Vector3()), uAngStep: U(0),
       uCam: U(new THREE.Vector3()), uSunDir: U(new THREE.Vector3(0, 1, 0)), uSunColor: U(new THREE.Color()), uGlitter: U(new THREE.Color()), uSkyIrr: U(new THREE.Color()),
       uBody: U(new THREE.Vector3(...LAKE_WATER.body)), uExtinction: U(new THREE.Vector3(...LAKE_WATER.absorb)), uBedColor: U(new THREE.Vector3(...LAKE_WATER.bed)), uBlur: U(LAKE_WATER.blur),
       uBoatInv: U(new THREE.Matrix4()), uHullBox: U(new THREE.Vector4(h.z0, h.z1, h.y0, h.y1)), uHull: U(map), uFoamTex: U(foamTexture), uFoamOff: U(new THREE.Vector4()),
@@ -247,13 +253,16 @@ export class WaterSurface {
     for (let i = 0; i < 4; i++) { v.set(i & 1 ? 1 : -1, i & 2 ? 1 : -1, 0.5).unproject(camera).sub(c).normalize(); down = Math.min(down, v.y); let d = Math.atan2(v.x, -v.z) - yaw; d = Math.abs(Math.atan2(Math.sin(d), Math.cos(d))); widest = Math.max(widest, d); }
     // Straight down inside the picture, or nearly: the fan has to be a full circle.
     v.set(0, 0, -1).applyQuaternion(camera.quaternion); const t = Math.tan(camera.fov * Math.PI / 360), below = Math.acos(Math.min(1, Math.max(-1, -v.y))) < Math.atan(t * Math.hypot(1, camera.aspect)) + 0.12;
-    if (!below && down > -0.93 && widest < 2.4) half = Math.min(Math.PI, widest + 0.22 + 0.5 / Math.max(1, c.y));
+    // The margin: waves and wake push the water sideways by up to half a metre and more in a sea, which is most of an angle where the edge of the picture meets the nearest water.
+    const h = Math.max(0.3, c.y), high = u.uCrest.value, nearest = down < -0.01 ? Math.max(0.3, h - 0.3 - 2 * high) * Math.sqrt(1 - down * down) / -down : 1e3;
+    if (!below && down > -0.93 && widest < 2.4) half = Math.min(Math.PI, widest + Math.min(0.22 + 0.5 / Math.max(1, c.y), 0.05 + (0.5 + 2 * high) / nearest));
     half = Math.ceil(half / 0.1) * 0.1; if (half > 2.9) half = Math.PI;                      // whole steps, so the spokes stay put
     const step = 2 * half / this.na; u.uYaw.value = half === Math.PI ? 0 : Math.round(yaw / step) * step; u.uHalf.value = half; u.uAngStep.value = step;
-    const h = Math.max(0.3, c.y), a = this.near, b = 1.5 * u.uPixel.value / Math.max(h, 4), r0 = Math.min(2, 0.12 * h + 0.05), c0 = r0 / (a + b * r0), S = Math.log(R_MAX / (a + b * R_MAX) / c0) / a, rings = Math.min(this.nr, Math.ceil(S) + 1);
-    u.uRings.value.set(a, b, c0, a * S / (rings - 1)); this.mesh.geometry.setDrawRange(0, rings * this.na * 6);
+    const a = this.near, b = FAR * u.uPixel.value / Math.max(h, 4), r0 = Math.min(2, 0.12 * h + 0.05), c0 = r0 / (a + b * r0);
+    const C = 0.8 * u.uPixel.value * EARTH, rc = Math.min(Math.cbrt(C / (b * b)), 0.5 * R_MAX), more = Math.ceil(2 * (Math.sqrt(R_MAX) - Math.sqrt(rc)) / Math.sqrt(C)), S = Math.log(rc / (a + b * rc) / c0) / a, inner = Math.min(this.nr - more, Math.ceil(S) + 1), rings = inner + more;      // a tenth of a pixel of the bulge may be missing
+    u.uRings.value.set(a, b, c0, a * S / (inner - 1)); u.uRingsOut.value.set(inner, Math.sqrt(rc), (Math.sqrt(R_MAX) - Math.sqrt(rc)) / more); this.mesh.geometry.setDrawRange(0, rings * this.na * 6);
     u.uSunDir.value.copy(sky.sunDir); u.uSunColor.value.copy(sky.sunColor); u.uGlitter.value.copy(sky.glitterColor); u.uSkyIrr.value.copy(sky.skyIrradiance);
-    u.uBoatInv.value.copy(boatMatrix).invert();
+    u.uBoatInv.value.copy(boatMatrix).invert(); this.mirror.setBoat(boatMatrix);
   }
   dispose() { this.mesh.geometry.dispose(); this.material.dispose(); this.hullMap.dispose(); }
 }

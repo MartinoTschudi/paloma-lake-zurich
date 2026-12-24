@@ -31,15 +31,29 @@ export class Program {
   v4(name, list) { this.gl.uniform4fv(this.loc(name), list); return this; }
 }
 
+const UNPACK = ['UNPACK_ROW_LENGTH', 'UNPACK_SKIP_PIXELS', 'UNPACK_SKIP_ROWS', 'UNPACK_IMAGE_HEIGHT', 'UNPACK_SKIP_IMAGES'], AHEAD = 2;
+
 export class Gpu {
-  constructor(renderer) { this.renderer = renderer; const gl = this.gl = renderer.getContext(); this.programs = []; this.textures = []; this.frames = []; this.vao = gl.createVertexArray(); this.open = false; }
+  constructor(renderer) { this.renderer = renderer; const gl = this.gl = renderer.getContext(); this.programs = []; this.textures = []; this.frames = []; this.sent = []; this.vao = gl.createVertexArray(); this.open = false; }
   // Between begin and end the context belongs to us; afterwards three.js is told to forget what it thought was set.
   begin() {
     if (this.open) return; const gl = this.gl, r = this.renderer; this.open = true; this.old = r.getRenderTarget(); this.oldLayer = r.getActiveCubeFace(); this.oldLevel = r.getActiveMipmapLevel();
     gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE); gl.disable(gl.SCISSOR_TEST); gl.disable(gl.STENCIL_TEST); gl.colorMask(true, true, true, true); gl.bindVertexArray(this.vao);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0); gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0); gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
   }
-  end() { if (!this.open) return; this.open = false; this.renderer.resetState(); if (this.old) this.renderer.setRenderTarget(this.old, this.oldLayer, this.oldLevel); this.old = null; }
+  // The reset sets how pictures are cut out of memory back to 0 but does not remember it. three.js would then ask the driver at the next partial
+  // upload (the spray, in every frame), and that answer comes only when all earlier commands are through: up to 25 ms of waiting. So it is told.
+  end() {
+    if (!this.open) return; this.open = false; const gl = this.gl, S = this.renderer.state; this.renderer.resetState(); for (const n of UNPACK) S.pixelStorei(gl[n], 0); this._behind();
+    if (this.old) this.renderer.setRenderTarget(this.old, this.oldLayer, this.oldLevel); this.old = null;
+  }
+  // That question had one use: the page never ran far ahead of a busy chip. Without it commands pile up over several frames, and whoever reads something
+  // back (the sky, the probe) waits for all of them at once, up to 90 ms. The main loops leave out a frame while the chip is two behind (src/app/pace.js),
+  // so this wait is only the last resort for whoever draws without them. In a loop without that check 1 is the better number: more waits, but shorter ones (25 instead of 40 ms).
+  _behind() {
+    const gl = this.gl, Q = this.sent; while (Q.length && gl.getSyncParameter(Q[0], gl.SYNC_STATUS) === gl.SIGNALED) gl.deleteSync(Q.shift());
+    if (Q.length >= AHEAD) { gl.getParameter(gl.UNPACK_ROW_LENGTH); while (Q.length) gl.deleteSync(Q.pop()); } const s = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); if (s) Q.push(s);        // none once the chip is lost
+  }
   into(frame, x, y, w, h) { const gl = this.gl; gl.bindFramebuffer(gl.FRAMEBUFFER, frame); gl.viewport(x, y, w, h); }
   bind(unit, texture, array = false) { const gl = this.gl; gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(array ? gl.TEXTURE_2D_ARRAY : gl.TEXTURE_2D, texture); }
   draw() { this.gl.drawArrays(this.gl.TRIANGLES, 0, 3); }
@@ -64,7 +78,7 @@ export class Gpu {
     return { target: t, texture: t.texture, tex, n, levels, frame: this.frame(tex, layers > 1 ? [0, 1] : [0]) };
   }
   mips(a) { if (a.levels < 2) return; const gl = this.gl; gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, a.tex); gl.generateMipmap(gl.TEXTURE_2D_ARRAY); }
-  dispose() { const gl = this.gl; for (const p of this.programs) gl.deleteProgram(p.id); for (const t of this.textures) gl.deleteTexture(t); for (const f of this.frames) gl.deleteFramebuffer(f); gl.deleteVertexArray(this.vao); this.programs = []; this.textures = []; this.frames = []; }
+  dispose() { const gl = this.gl; while (this.sent.length) gl.deleteSync(this.sent.pop()); for (const p of this.programs) gl.deleteProgram(p.id); for (const t of this.textures) gl.deleteTexture(t); for (const f of this.frames) gl.deleteFramebuffer(f); gl.deleteVertexArray(this.vao); this.programs = []; this.textures = []; this.frames = []; }
 }
 
 // Some GPUs cut the last bits off when they store half floats, which would quietly drain the waves; round them in the shader instead.

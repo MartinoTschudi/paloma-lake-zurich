@@ -53,7 +53,7 @@ export function bindHud(first, { SEAS, SKIES, VIEWS, store, quality, change, lak
   const sheet = new Sheet(lake), trail = new Trail(), mini = new SmallMap($('minimap'), sheet, trail), big = new LargeMap($('bigmap'), sheet, trail, { onPick: id => pick(id) });
   $('legend').querySelectorAll('i').forEach((e, i) => { e.style.background = [INK.shallow, INK.middle, INK.deep][i]; });
   let back = null; const chart = (open, key = false) => {
-    if (open === !$('chart').hidden) return; if (open) { back = key ? null : document.activeElement; panelQuiet(); } $('chart').hidden = !open; big.open = open; $('mini').setAttribute('aria-expanded', open); $('hud').inert = $('start').inert = open;
+    if (open === !$('chart').hidden) return; if (open) { back = key ? null : document.activeElement; panelQuiet(); } $('chart').hidden = !open; big.open = open; game.cover?.(open); $('mini').setAttribute('aria-expanded', open); $('hud').inert = $('start').inert = open;
     if (open) { big.fit(); big.repaint(); $('bigmap').focus({ preventScroll: true }); } else if (back?.isConnected && back !== document.body && !started) back.focus(); else document.activeElement?.blur();
   }, panelQuiet = () => { $('panel').hidden = true; $('menu').setAttribute('aria-expanded', false); };
   $('mini').addEventListener('click', () => chart(true)); $('placemap').addEventListener('click', () => chart(true)); $('chartclose').addEventListener('click', () => chart(false)); $('zoomin').addEventListener('click', () => big.zoom(0.6)); $('zoomout').addEventListener('click', () => big.zoom(1 / 0.6)); $('whole').addEventListener('click', () => big.whole()); $('toboat').addEventListener('click', () => big.toBoat());
@@ -105,7 +105,7 @@ export function bindHud(first, { SEAS, SKIES, VIEWS, store, quality, change, lak
   const attach = (g, want = wanted) => {
     game = g; wanted = want; game.audio.setVolume(vol.value / 100); const on = game.input.on; on.KeyC = () => started && next(); VIEWS.forEach((v, i) => { on['Digit' + (i + 1)] = () => started && view(v); }); on.KeyH = () => { if (started && $('chart').hidden) $('hud').hidden = !$('hud').hidden; };
     on.KeyM = () => { if (started || !$('chart').hidden) chart($('chart').hidden, true); }; on.Escape = () => { if (!$('chart').hidden) chart(false, true); else if (started) panel($('panel').hidden, true); };
-    game.onFrame = frame; read(0.12); showQuality();
+    game.onFrame = frame; game.cover?.(!$('chart').hidden); read(0.12); showQuality();
   };
   attach(first); $('from').hidden = false; say('Ready to cast off'); $('go').hidden = false; $('go').focus({ preventScroll: true });
   return { attach, busy: busyWith, view, goTo, chart, refloat, maps: { mini, big, sheet, trail }, dispose() { clearTimeout(wordTimer); mini.dispose(); big.dispose(); } };

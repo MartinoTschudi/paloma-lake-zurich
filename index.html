@@ -7,6 +7,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0d1a22">
 <link rel="stylesheet" href="zurichsee/src/app/style.css">
+<script>
+// What the game needs in any case is asked for at once, before its code is there: on a slow line every wait in a row costs half a second. src/app/early.js hands the answers on; without them the game asks itself. The code goes first.
+window.early = new Map(["zurichsee/src/../data/lake/lake.bin", "zurichsee/src/../data/lake/hills.bin", "zurichsee/src/../tiles/index.json", "./assets/hull.json", "./assets/foam.png", "./assets/boat-proxy.glb"].map(f => { const u = new URL(f, document.baseURI).href, p = fetch(u, { priority: 'low' }); p.catch(() => {}); return [u, p]; }));
+</script>
 <script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/addons/"}}</script>
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-192.png">
@@ -78,6 +82,7 @@
 <link rel="modulepreload" href="zurichsee/src/water/optics.js">
 <link rel="modulepreload" href="zurichsee/src/water/lake-waves.js">
 <link rel="modulepreload" href="zurichsee/src/water/lake-bed.js">
+<link rel="modulepreload" href="zurichsee/src/land/codec.js">
 <link rel="modulepreload" href="zurichsee/src/lake/index.js">
 <link rel="modulepreload" href="zurichsee/src/lake/lake-map.js">
 <link rel="modulepreload" href="zurichsee/src/land/plt.js">
@@ -86,6 +91,7 @@
 <link rel="modulepreload" href="zurichsee/src/lake/lake-texture.js">
 <link rel="modulepreload" href="zurichsee/src/lake/skies.js">
 <link rel="modulepreload" href="zurichsee/src/lake/hills.js">
+<link rel="modulepreload" href="zurichsee/src/app/early.js">
 <link rel="modulepreload" href="zurichsee/src/land/land.js">
 <link rel="modulepreload" href="zurichsee/src/land/light.js">
 <link rel="modulepreload" href="zurichsee/src/land/ground.js">
@@ -93,14 +99,15 @@
 <link rel="modulepreload" href="zurichsee/src/land/stream.js">
 <link rel="modulepreload" href="zurichsee/src/land/facade-data.js">
 <link rel="modulepreload" href="zurichsee/src/land/facade-styles.js">
-<link rel="modulepreload" href="zurichsee/src/land/codec.js">
 <link rel="modulepreload" href="zurichsee/src/land/backdrop.js">
+<link rel="modulepreload" href="zurichsee/src/land/carve.js">
 <link rel="modulepreload" href="src/app/post.js">
 <link rel="modulepreload" href="zurichsee/src/app/input.js">
 <link rel="modulepreload" href="zurichsee/src/app/camera.js">
 <link rel="modulepreload" href="zurichsee/src/app/hud.js">
 <link rel="modulepreload" href="zurichsee/src/app/chart.js">
 <link rel="modulepreload" href="zurichsee/src/app/store.js">
+<link rel="modulepreload" href="zurichsee/src/app/pack.js">
 <link rel="modulepreload" href="src/app/gpu-timer.js">
 <link rel="modulepreload" href="src/app/pace.js">
 <link rel="modulepreload" href="src/app/gauge.js">

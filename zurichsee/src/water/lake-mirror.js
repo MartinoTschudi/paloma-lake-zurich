@@ -4,20 +4,24 @@
 // Waves tilt the mirror mostly along the line of sight, which stretches an image upwards and downwards far more than sideways
 // (sideways only by the sine of the angle under which one looks at the water). So the picture is kept in several copies, each blurred
 // further along its columns, and mip levels add the little blur across. A reader picks both freely: that makes the long streaks.
-// Boat: a second, small picture fitted tightly around her, because close by the place where a ray leaves the water matters.
-// Layers of uMirror: 0..K-1 land with growing blur, K 1/distance of the land and its cover, K+1 the boat. rgb is weighted with the cover a.
+// Boat: a second, small picture fitted tightly around her (uMirrorBoat), because close by the place where a ray leaves the water matters. Its edges are smoothed
+// by several samples: it is read at its own size, and on glassy water every step along the hull would show.
+// Land and boat take turns, one picture each: the land is looked up where it stands and the boat's picture goes with the boat, so that nothing
+// lags behind. Who turns the view faster than that allows (TURN) gets both at once.
+// Layers of uMirror: 0..K-1 land with growing blur, K 1/distance of the land and its cover. rgb is weighted with the cover a.
 import * as THREE from 'three';
 import { Pass, target } from '../../../src/gpu/pass.js';
 import { RawArray } from './raw-array.js';
 
-// size of the pictures; samples per edge pixel of the land; frames between two pictures of the land; vertical blur (px, one sigma) of the copies after the first
+// size of the pictures; samples per edge pixel of the land; vertical blur (px, one sigma) of the copies after the first
 const TIERS = {
-  low: { w: 512, h: 288, boat: 256, samples: 0, every: 2, blur: [7, 34] },
-  medium: { w: 768, h: 448, boat: 384, samples: 2, every: 2, blur: [4, 16, 64] },
-  high: { w: 1024, h: 640, boat: 640, samples: 4, every: 1, blur: [5, 21, 90] },
+  low: { w: 512, h: 288, boat: 256, samples: 0, blur: [7, 34] },
+  medium: { w: 768, h: 448, boat: 384, samples: 2, blur: [4, 16, 64] },
+  high: { w: 1024, h: 640, boat: 640, samples: 4, blur: [5, 21, 90] },
 };
 const LOW = -0.045, UP = 0.80, MARGIN = 1.10, WIDEST = 1.7;        // tangents: lowest and highest elevation in the picture; room beside the view; half width at most
 const NEAR = 0.3, FAR = 120000, BOAT_R = 3.5, SINK = 0.015;        // m; SINK: the boat's picture reaches this far under the water line, or light would show between hull and image
+const TURN = 0.02;         // rad that the view may turn from one picture to the next before land and boat are both drawn at once; also the growth of its width, as a share
 const f1 = x => { const s = String(+x.toPrecision(8)); return /[.e]/.test(s) ? s : s + '.0'; };
 
 const TAKE = lake => /* glsl */`
@@ -48,7 +52,7 @@ void main() {
 const COPY = /* glsl */`uniform sampler2D uColor; out vec4 o; void main() { vec4 c = textureLod(uColor, vUv, 0.0); o = vec4(min(c.rgb, vec3(300.0)), clamp(c.a, 0.0, 1.0)); }`;
 
 export const lakeMirrorGLSL = quality => { const T = TIERS[quality], K = T.blur.length + 1, r = T.blur.length > 1 ? T.blur[1] / T.blur[0] : 4; return /* glsl */`
-uniform highp sampler2DArray uMirror; uniform mat4 uMirrorMat, uMirrorBoatMat;
+uniform highp sampler2DArray uMirror; uniform highp sampler2D uMirrorBoat; uniform mat4 uMirrorMat, uMirrorBoatMat;
 uniform vec4 uMirrorInfo;                                                 // 1 / full width in tangents, horizon (v), land there, boat there
 const float MIRROR_W = ${f1(T.w)}, MIRROR_H = ${f1(T.h)};
 vec3 mirrorAt(vec3 p) { vec4 c = uMirrorMat * vec4(p, 1.0); return vec3(c.xy / max(c.w, 1e-3) * 0.5 + 0.5, c.w); }
@@ -64,7 +68,7 @@ vec4 mirrorLand(vec3 q, float up, float side) {
   return mix(textureLod(uMirror, vec3(uv, i), lod), textureLod(uMirror, vec3(uv, i + 1.0), lod), k) * (1.0 - smoothstep(0.90, 1.0, q.y));
 }
 vec4 mirrorBoat(vec3 p, float lod) {
-  vec4 c = uMirrorBoatMat * vec4(p, 1.0); vec2 uv = c.xy / c.w * 0.5 + 0.5; if (c.w <= 0.0 || any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return vec4(0.0); return textureLod(uMirror, vec3(uv, ${f1(K + 1)}), lod);
+  vec4 c = uMirrorBoatMat * vec4(p, 1.0); vec2 uv = c.xy / c.w * 0.5 + 0.5; if (c.w <= 0.0 || any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return vec4(0.0); return textureLod(uMirrorBoat, uv, max(lod - ${f1(Math.log2(T.w / T.boat))}, 0.0));
 }
 `; };
 
@@ -81,15 +85,17 @@ export class LakeMirror {
     // The water reads 14 textures in its pixels and 4 more in its vertices. A chip allows 16 for each of the two and 32 together, but three.js counts
     // all of them against 16 and complains in every frame: so it is told the limit that holds for the sum.
     const gl = renderer.getContext(); renderer.capabilities.maxTextures = Math.max(renderer.capabilities.maxTextures, gl.getParameter(gl.MAX_COMBINED_TEXTURE_IMAGE_UNITS));
-    this.renderer = renderer; const T = this.T = TIERS[quality], K = this.K = T.blur.length + 1, lin = { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter }; this.map = new RawArray(renderer, T.w, T.h, K + 2);
-    this.raw = target(T.w, T.h, { ...lin, depthBuffer: true, samples: T.samples }); this.raw.depthTexture = new THREE.DepthTexture(T.w, T.h, THREE.UnsignedIntType); this.rawBoat = target(T.boat, Math.round(T.boat * T.h / T.w), { ...lin, depthBuffer: true });
+    this.renderer = renderer; const T = this.T = TIERS[quality], K = this.K = T.blur.length + 1, lin = { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter }; this.map = new RawArray(renderer, T.w, T.h, K + 1);
+    this.raw = target(T.w, T.h, { ...lin, depthBuffer: true, samples: T.samples }); this.raw.depthTexture = new THREE.DepthTexture(T.w, T.h, THREE.UnsignedIntType); const bh = Math.round(T.boat * T.h / T.w); this.rawBoat = target(T.boat, bh, { ...lin, depthBuffer: true, resolveDepthBuffer: false, samples: T.samples || 2 }); this.boatMap = target(T.boat, bh, { minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true });
     this.flat = [target(T.w, T.h, lin), target(T.w, T.h, lin)];                         // a shader may not read the texture it draws into, not even another layer: so every copy is written twice
-    this.first = this.map.into([0, K], this.flat[0]); this.copies = T.blur.map((_, i) => this.map.into([i + 1], this.flat[1 - i % 2])); this.boatLayer = this.map.into([K + 1]);
+    this.first = this.map.into([0, K], this.flat[0]); this.copies = T.blur.map((_, i) => this.map.into([i + 1], this.flat[1 - i % 2]));
     this.take = new Pass(TAKE(lake), { ...lake?.uniforms, uMat: { value: null }, uColor: { value: this.raw.texture }, uDepth: { value: this.raw.depthTexture }, uInv: { value: new THREE.Matrix4() }, uFrom: { value: new THREE.Vector3() } });
     this.streak = new Pass(STREAK, { uMap: { value: null }, uStep: { value: new THREE.Vector4() } }); this.copy = new Pass(COPY, { uColor: { value: this.rawBoat.texture } });
-    this.camera = new THREE.PerspectiveCamera(); this.camera.matrixAutoUpdate = false; this.boatCamera = new THREE.PerspectiveCamera(); this.uniforms = { uMirror: { value: this.map.map }, uMirrorMat: { value: new THREE.Matrix4() }, uMirrorBoatMat: { value: new THREE.Matrix4() }, uMirrorInfo: { value: new THREE.Vector4(1, 0, 0, 0) } };
-    this._v = new THREE.Vector3(); this._u = new THREE.Vector3(); this.tick = 0; this.moved = true; this.blank = [true, true];
+    this.camera = new THREE.PerspectiveCamera(); this.camera.matrixAutoUpdate = false; this.boatCamera = new THREE.PerspectiveCamera(); this.uniforms = { uMirror: { value: this.map.map }, uMirrorBoat: { value: this.boatMap.texture }, uMirrorMat: { value: new THREE.Matrix4() }, uMirrorBoatMat: { value: new THREE.Matrix4() }, uMirrorInfo: { value: new THREE.Vector4(1, 0, 0, 0) } };
+    this._v = new THREE.Vector3(); this._u = new THREE.Vector3(); this._m = new THREE.Matrix4(); this.yaw = this.yawThen = 0; this.wideThen = 1; this.tick = 0; this.moved = true; this.boat = new THREE.Matrix4(); this.seen = new THREE.Matrix4(); this.at = new THREE.Vector3(); this.from = new THREE.Vector3(); this.look = new THREE.Vector3();
   }
+  // Where the boat is now, before draw(): matrix of her root
+  setBoat(matrix) { this.boat.copy(matrix); }
   setOrigin(dx = 0, dz = 0) { this.moved = true; void dx; void dz; }       // the picture of the last frame no longer fits: draw at once
   // Half width of the picture in tangents, so that it holds every direction the view sees plus some that waves turn into it
   _wide(camera) {
@@ -101,12 +107,19 @@ export class LakeMirror {
   // waterY: height of the water around her. The scene's clear colour must be transparent black.
   draw(scene, camera, { land = [], boat = [], boatAt = null, waterY = 0, timer = null } = {}) {
     const r = this.renderer, I = this.uniforms.uMirrorInfo.value, shadows = r.shadowMap.needsUpdate; r.shadowMap.needsUpdate = false; const run = timer ? (n, f) => timer.time(n, f) : (_, f) => f();
-    const doLand = land.length && (this.moved || this.tick % this.T.every === 0), close = boat.length && boatAt && camera.position.distanceTo(boatAt) < 70; this.tick++;
-    if (doLand) run('mirror land', () => this._land(scene, camera, land)); if (close) run('mirror boat', () => this._boat(scene, camera, boat, boatAt, waterY));
-    I.z = land.length ? 1 : 0; I.w = close ? 1 : 0; if (doLand || close) run('mirror copies', () => { if (doLand) this._prepare(); if (close) this.copy.render(r, this.boatLayer); this.map.makeMips(); }); r.setRenderTarget(null); r.shadowMap.needsUpdate = shadows; this.moved = false;
+    const mine = this.tick++ % 2 === 0, near = boat.length && boatAt && camera.position.distanceTo(boatAt) < 70, wide = this._wide(camera), turn = Math.abs(Math.atan2(Math.sin(this.yaw - this.yawThen), Math.cos(this.yaw - this.yawThen)));
+    const doLand = land.length && (this.moved || mine || turn > TURN || wide > this.wideThen * (1 + TURN) || camera.position.distanceTo(this.at) > 3), doBoat = near && (this.moved || !mine || !I.w || this._strays(camera));
+    if (doLand) run('mirror land', () => this._land(scene, camera, land, wide)); if (doBoat) run('mirror boat', () => this._boat(scene, camera, boat, boatAt, waterY));
+    I.z = land.length ? 1 : 0; I.w = near ? 1 : 0; if (doLand || doBoat) run('mirror copies', () => { if (doLand) { this._prepare(); this.map.makeMips(); } if (doBoat) this.copy.render(r, this.boatMap); });
+    if (near) this.uniforms.uMirrorBoatMat.value.copy(this.boat).invert().premultiply(this.seen); r.setRenderTarget(null); r.shadowMap.needsUpdate = shadows; this.moved = false;
   }
-  _land(scene, camera, layers) {
-    const m = this.camera, r = this.renderer, wide = this._wide(camera), k = NEAR; m.position.set(camera.position.x, -Math.max(camera.position.y, 0.05), camera.position.z); m.quaternion.setFromAxisAngle(this._u.set(0, 1, 0), -this.yaw); m.updateMatrix(); m.updateMatrixWorld(true);
+  // Has the eye moved about the boat by more than her picture can bear?
+  _strays(camera) {
+    const v = this._v.copy(camera.position).applyMatrix4(this._m.copy(this.boat).invert()), far = v.distanceTo(this.from) > 0.02 * Math.max(v.length(), 1); if (far) return true;
+    return this._u.set(0, 0, -1).transformDirection(camera.matrixWorld).transformDirection(this._m).dot(this.look) < Math.cos(TURN / 2);
+  }
+  _land(scene, camera, layers, wide) {
+    const m = this.camera, r = this.renderer, k = NEAR; this.yawThen = this.yaw; this.wideThen = wide; this.at.copy(camera.position); m.position.set(camera.position.x, -Math.max(camera.position.y, 0.05), camera.position.z); m.quaternion.setFromAxisAngle(this._u.set(0, 1, 0), -this.yaw); m.updateMatrix(); m.updateMatrixWorld(true);
     m.projectionMatrix.makePerspective(-wide * k, wide * k, UP * k, LOW * k, NEAR, FAR); m.projectionMatrixInverse.copy(m.projectionMatrix).invert(); cutAt(m, 0.0);
     this.uniforms.uMirrorMat.value.multiplyMatrices(m.projectionMatrix, m.matrixWorldInverse); this.uniforms.uMirrorInfo.value.x = 0.5 / wide; this.uniforms.uMirrorInfo.value.y = -LOW / (UP - LOW);
     m.layers.disableAll(); for (const l of layers) m.layers.enable(l); r.setRenderTarget(this.raw); r.clear(); r.render(scene, m);
@@ -118,9 +131,10 @@ export class LakeMirror {
   _boat(scene, camera, layers, at, y) {
     const m = this.boatCamera, r = this.renderer, c = camera.position, v = this._v, d = Math.max(0.3, Math.hypot(c.x - at.x, 2 * y - c.y - at.y - 0.5, c.z - at.z)); m.position.set(c.x, 2 * y - Math.max(c.y, y + 0.05), c.z);
     if (d > BOAT_R * 1.15) { m.up.set(0, 1, 0); m.lookAt(v.set(at.x, at.y + 0.5, at.z)); const t = Math.tan(Math.asin(BOAT_R / d)), h = t * 0.75, k = 0.12; m.projectionMatrix.makePerspective(-t * k, t * k, h * k, -h * k, k, 300); }      // she is longer than high
-    else { v.set(0, 0, -1).applyQuaternion(camera.quaternion); v.y = -v.y; this._u.set(0, 1, 0).applyQuaternion(camera.quaternion); m.up.set(-this._u.x, this._u.y, -this._u.z); m.lookAt(v.add(m.position)); m.projectionMatrix.copy(camera.projectionMatrix); }
-    m.projectionMatrixInverse.copy(m.projectionMatrix).invert(); m.updateMatrixWorld(true); this.uniforms.uMirrorBoatMat.value.multiplyMatrices(m.projectionMatrix, m.matrixWorldInverse); cutAt(m, y - SINK);
+    else { v.set(0, 0, -1).applyQuaternion(camera.quaternion); v.y = -v.y; this._u.set(0, 1, 0).applyQuaternion(camera.quaternion); m.up.set(-this._u.x, this._u.y, -this._u.z); m.lookAt(v.add(m.position)); m.projectionMatrix.copy(camera.projectionMatrix); m.projectionMatrix.elements[0] *= 0.98; m.projectionMatrix.elements[5] *= 0.98; }       // a little room for the next picture
+    m.projectionMatrixInverse.copy(m.projectionMatrix).invert(); m.updateMatrixWorld(true); this.seen.multiplyMatrices(m.projectionMatrix, m.matrixWorldInverse).multiply(this.boat); cutAt(m, y - SINK);
+    this._m.copy(this.boat).invert(); this.from.copy(c).applyMatrix4(this._m); this.look.set(0, 0, -1).transformDirection(camera.matrixWorld).transformDirection(this._m);
     m.layers.disableAll(); for (const l of layers) m.layers.enable(l); r.setRenderTarget(this.rawBoat); r.clear(); r.render(scene, m);
   }
-  dispose() { this.raw.depthTexture.dispose(); for (const x of [this.map, this.raw, this.rawBoat, ...this.flat, this.take, this.streak, this.copy]) x.dispose(); }
+  dispose() { this.raw.depthTexture.dispose(); for (const x of [this.map, this.raw, this.rawBoat, this.boatMap, ...this.flat, this.take, this.streak, this.copy]) x.dispose(); }
 }

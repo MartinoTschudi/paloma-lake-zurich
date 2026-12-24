@@ -9,25 +9,37 @@ const WORKERS = { low: 2, medium: 3, high: 5 };
 const PATIENCE = 6000;                   // ms without a sign of life from a worker before the page does its work
 const SLICE = 128 * 1024;                // bytes sent to the chip in one call
 const TRIES = 3;
-const BLOCK = 1 << 20;                   // bytes fetched at once from a file that holds many tiles
-const BLOCKS = 28;                       // of them kept
-const AHEAD = 40;                        // tiles that may wait for their blocks or for a worker
+const RANGE = 3 << 20;                   // bytes in one answer at most
+const GAP = 192 * 1024;                  // bytes that nobody wants are fetched along up to this length: as quick as one more request
+const BAND = 1.5;                        // neighbours that are less urgent by up to this much come along
+const RIPE = 48;                         // tiles that may wait for a worker before nothing more is fetched
+const WHOLE = 4;                         // files kept from a server that only sends whole ones
 
-// Neighbouring tiles lie side by side in files of 30 MB (tools/pack_tiles.py). Every request to a server far away costs half a second, so blocks are fetched, each good for a dozen tiles.
-// Each block has an address of its own (?number): browsers answer several requests for one address only one after the other.
-class Blocks {
-  constructor() { this.map = new Map(); this.flying = 0; this.requests = 0; this.bytes = 0; }
-  #keys(url, from, length) { const k = []; for (let b = Math.floor(from / BLOCK); b * BLOCK < from + length; b++) k.push(b); return k; }
-  missing(url, from, length) { let n = 0; for (const b of this.#keys(url, from, length)) if (!this.map.has(url + '#' + b)) n++; return n; }
-  #block(url, b) {
-    const key = url + '#' + b; let p = this.map.get(key); if (p) { this.map.delete(key); this.map.set(key, p); return p; }
-    p = (async () => { this.flying++; this.requests++; try { const o = { headers: { Range: `bytes=${b * BLOCK}-${(b + 1) * BLOCK - 1}` } }; let r = this.plain ? null : await fetch(`${url}?${b}`, o); if (!r?.ok) { r = await fetch(url, o); if (r.ok) this.plain = true; } if (!r.ok) throw new Error('HTTP ' + r.status); const a = await r.arrayBuffer(); this.bytes += a.byteLength; return r.status === 206 ? { a, at: b * BLOCK } : { a, at: 0 }; } catch (e) { this.map.delete(key); throw e; } finally { this.flying--; } })();       // 200: a server that does not know ranges sent the whole file
-    this.map.set(key, p); for (const k of this.map.keys()) { if (this.map.size <= BLOCKS) break; this.map.delete(k); } return p;
+// Neighbouring tiles lie side by side in files of 30 MB (tools/pack_tiles.py). Every request to a server far away costs half a second, so neighbours that are wanted too come in the same
+// answer; and since the line is the slowest part of all, hardly anything else does. Each tile is handed on as soon as its last byte is there.
+// Each piece has an address of its own (?number): browsers answer several requests for one address only one after the other.
+class Packs {
+  constructor() { this.flying = 0; this.requests = 0; this.bytes = 0; this.whole = null; this.off = new AbortController(); }
+  // Tells each tile its neighbours in the file.
+  static link(tiles) { const of = new Map(); for (const t of tiles) if (t.length) { t.before = t.after = null; if (of.has(t.file)) of.get(t.file).push(t); else of.set(t.file, [t]); } for (const l of of.values()) { l.sort((a, b) => a.from - b.from); for (let i = 1; i < l.length; i++) { l[i].before = l[i - 1]; l[i - 1].after = l[i]; } } }
+  // This tile and what comes along with it, in the order of the file. turn: mark of the tiles that are wanted at present.
+  static along(tile, turn) {
+    const list = [tile]; let size = tile.length; for (const side of ['before', 'after']) { let gap = 0; for (let t = tile[side]; t && size + gap + t.length <= RANGE; t = t[side]) { if (t.state === 'none' && t.turn === turn && t.priority < tile.priority + BAND) { side === 'before' ? list.unshift(t) : list.push(t); size += gap + t.length; gap = 0; } else if ((gap += t.length) > GAP) break; } } return list;
   }
-  async read(url, from, length) {
-    const parts = await Promise.all(this.#keys(url, from, length).map(b => this.#block(url, b))), out = new Uint8Array(length); let n = 0;
-    for (const { a, at } of parts) { const u = Math.max(from + n, at), v = Math.min(from + length, at + a.byteLength); if (u !== from + n || v <= u) continue; out.set(new Uint8Array(a, u - at, v - u), n); n += v - u; }
-    if (n !== length) throw new Error('a piece of the map is missing'); return out.buffer;
+  // give(tile, buffer): once for each. Rejects when some are left.
+  async read(url, tiles, give) {
+    const from = tiles[0].from, end = tiles.at(-1).from + tiles.at(-1).length, o = { headers: { Range: `bytes=${from}-${end - 1}` }, signal: this.off.signal }; this.flying++;
+    try {
+      let r = null; if (!this.whole) { this.requests++; r = this.plain ? null : await fetch(`${url}?${from}`, o); if (!r?.ok) { r = await fetch(url, o); if (r.ok) this.plain = true; } if (!r.ok) throw new Error('HTTP ' + r.status); if (r.status !== 206) this.whole ??= new Map(); }
+      if (r?.status !== 206) {       // a server that does not know ranges sends whole files: each of them is fetched once
+        let p = this.whole.get(url); if (p) { r?.body?.cancel().catch(() => {}); this.whole.delete(url); } else p = (async () => { if (!r) { this.requests++; r = await fetch(url, { signal: this.off.signal }); if (!r.ok) throw new Error('HTTP ' + r.status); } const b = await r.arrayBuffer(); this.bytes += b.byteLength; return b; })().catch(e => { this.whole.delete(url); throw e; });
+        this.whole.set(url, p); for (const k of this.whole.keys()) { if (this.whole.size <= WHOLE) break; this.whole.delete(k); } const b = await p; if (b.byteLength < end) throw new Error('a piece of the map is missing'); for (const t of tiles) give(t, b.slice(t.from, t.from + t.length)); return;
+      }
+      let at = from, k = 0, buf = null; const take = u => {
+        this.bytes += u.length; for (let i = 0; i < u.length && k < tiles.length;) { const t = tiles[k], n = Math.min(u.length - i, (at < t.from ? t.from : t.from + t.length) - at); if (at >= t.from) { buf ??= new Uint8Array(t.length); buf.set(u.subarray(i, i + n), at - t.from); } i += n; at += n; if (at === t.from + t.length) { const b = buf.buffer; buf = null; k++; give(t, b); } }
+      };
+      if (r.body) { const rd = r.body.getReader(); for (;;) { const { done, value } = await rd.read(); if (done) break; take(value); } } else take(new Uint8Array(await r.arrayBuffer())); if (k < tiles.length) throw new Error('a piece of the map is missing');
+    } finally { this.flying--; }
   }
 }
 
@@ -57,7 +69,7 @@ export class Photos {
 // Sends vertex data and photos in slices, as many in a frame as fit in the time given.
 export class Feed {
   constructor(renderer, photos) { this.renderer = renderer; this.gl = renderer.getContext(); this.photos = photos; this.jobs = []; this.sent = 0; this.ms = 0; this.worst = 0; }
-  // Takes over the arrays of a geometry made by anybody: buffers of its own, filled later. Returns the bytes.
+  // Takes over the arrays of a geometry made by anybody: buffers of its own, filled later. Returns the bytes. Once the chip has an array the attribute lets go of it: 200 MB at high. Counts and bounds are kept beside it.
   adopt(geometry) {
     const gl = this.gl, seen = new Set(), items = []; let bytes = 0;
     const take = (a, index = false) => { const d = a.isInterleavedBufferAttribute ? a.data : a; if (seen.has(d) || d.isGLBufferAttribute || !d.array || (d.usage ?? THREE.StaticDrawUsage) !== THREE.StaticDrawUsage) return; seen.add(d); const A = d.array, b = gl.createBuffer();
@@ -84,11 +96,11 @@ export class Feed {
   get waiting() { let n = 0; for (const j of this.jobs) n += (j.items?.reduce((a, i) => a + i.array.byteLength - i.at, 0) ?? 0) + (j.photo?.data.byteLength ?? 0); return n; }
 }
 
-// Asks for tiles, nearest first, with at most six requests under way. The caller hands over its wishes anew whenever they change.
+// Asks for tiles, nearest first. The caller hands over its wishes anew whenever they change.
 export class Stream {
   constructor({ base, quality, size, codec, onTile, onFail, prepare = false }) {
     Object.assign(this, { base, size, codec, onTile, onFail }); this.quality = prepare ? quality : null; this.core = tileCore();
-    this.queue = []; this.blocks = new Blocks(); this.ripe = []; this.running = new Map(); this.workers = []; this.id = 0; this.dead = false; this.how = 'none'; this.fetchHere = false; this.stats = { loaded: 0, bytes: 0, ms: [0, 0, 0] };
+    this.queue = []; this.turn = 0; this.packs = new Packs(); this.ripe = []; this.running = new Map(); this.workers = []; this.id = 0; this.dead = false; this.how = 'none'; this.fetchHere = false; this.stats = { loaded: 0, bytes: 0, ms: [0, 0, 0] };
     const want = Math.min(WORKERS[quality], Math.max(1, (navigator.hardwareConcurrency || 4) - 2)); this.starting = this.#start(want);
   }
   async #start(n) {
@@ -102,20 +114,23 @@ export class Stream {
   // Resolves with the worker once it has said hello, or with null.
   #try(make) { return new Promise(ok => { let w; try { w = make(); } catch { return ok(null); } const t = setTimeout(() => { w.terminate(); ok(null); }, PATIENCE); w.onmessage = () => { clearTimeout(t); ok(w); }; w.onerror = e => { e.preventDefault?.(); clearTimeout(t); w.terminate(); ok(null); }; }); }
   #wire(w) { const box = { busy: 0, most: 3, w, post: (m, move) => w.postMessage(m, move) }; w.onmessage = e => { if (!e.data.hello) this.#answer(e.data); }; w.onerror = e => { e.preventDefault?.(); }; this.workers.push(box); }
-  // tiles: [{key, url, ...}] in order of urgency; those already under way stay so.
-  want(tiles) { this.queue = tiles; this.pump(); }
+  // All tiles there are: [{file, from, length, state, priority}], those without a length are files of their own.
+  know(tiles) { Packs.link(tiles); }
+  // tiles: some of them in order of urgency; those already under way stay so.
+  want(tiles) { this.queue = tiles; this.turn++; for (const t of tiles) t.turn = this.turn; this.pump(); }
   #box() { let box = null; for (const b of this.workers) if (b.busy < b.most && (!box || b.busy < box.busy)) box = b; return box; }
   pump() {
-    if (this.dead || !this.workers.length) return;
+    if (this.dead) return;
     for (let box; this.ripe.length && (box = this.#box());) { const { id, job, buffer } = this.ripe.shift(), r = this.running.get(id); if (!r) continue; r.box = box; box.busy++; box.post({ id, job, buffer }, [buffer]); }
     while (this.queue.length) {
-      const t = this.queue[0]; if (t.state !== 'none') { this.queue.shift(); continue; } const url = new URL(t.file, this.base).href, job = { url, from: t.from, length: t.length, size: this.size, codec: this.codec, quality: this.quality };
-      if (t.length) { if (this.running.size >= AHEAD || this.blocks.flying >= MOST_REQUESTS && this.blocks.missing(url, t.from, t.length)) return; this.queue.shift(); this.#fetch(this.#begin(t), job, this.blocks.read(url, t.from, t.length)); continue; }
-      const box = this.#box(); if (!box || this.running.size >= MOST_REQUESTS) return; this.queue.shift(); if (this.fetchHere) { this.#fetch(this.#begin(t), job, this.core.read(job)); continue; } const id = this.#begin(t); this.running.get(id).box = box; box.busy++; box.post({ id, job }, []);
+      const t = this.queue[0]; if (t.state !== 'none') { this.queue.shift(); continue; } if (t.length) { if (this.packs.flying >= MOST_REQUESTS || this.ripe.length >= RIPE) return; this.#fetch(Packs.along(t, this.turn)); continue; }
+      const box = this.#box(), job = this.#job(t); if (!box || this.running.size >= MOST_REQUESTS) return; this.queue.shift(); if (this.fetchHere) { const id = this.#begin(t); this.core.read(job).then(b => this.#ripe(id, job, b), e => this.#answer({ id, error: String(e.message || e) })); continue; } const id = this.#begin(t); this.running.get(id).box = box; box.busy++; box.post({ id, job }, []);
     }
   }
+  #job(t) { return { url: new URL(t.file, this.base).href, from: t.from, length: t.length, size: this.size, codec: this.codec, quality: this.quality }; }
   #begin(t) { const id = ++this.id; t.state = 'loading'; this.running.set(id, { t, box: null, since: performance.now() }); return id; }
-  async #fetch(id, job, reading) { try { const buffer = await reading; if (this.dead) return; this.stats.ms[0] += performance.now() - this.running.get(id).since; this.ripe.push({ id, job, buffer }); this.pump(); } catch (e) { this.#answer({ id, error: String(e.message || e) }); } }
+  #ripe(id, job, buffer) { const r = this.running.get(id); if (!r || this.dead) return; this.stats.ms[0] += performance.now() - r.since; this.ripe.push({ id, job, buffer }); this.pump(); }
+  #fetch(tiles) { const ids = new Map(tiles.map(t => [t, this.#begin(t)])); this.packs.read(this.#job(tiles[0]).url, tiles, (t, b) => { const id = ids.get(t); ids.delete(t); this.#ripe(id, this.#job(t), b); }).catch(e => { for (const id of ids.values()) this.#answer({ id, error: String(e.message || e) }); }).then(() => this.pump()); }
   #answer({ id, out, error, network }) {
     const r = this.running.get(id); if (!r || this.dead) return; this.running.delete(id); if (r.box) r.box.busy--; const t = r.t;
     if (out) { t.tries = 0; const s = this.stats; s.loaded++; s.bytes += out.bytes; for (let i = 0; i < 3; i++) s.ms[i] += out.ms[i]; this.onTile(t, out); }
@@ -123,5 +138,5 @@ export class Stream {
       t.tries = (t.tries || 0) + 1; t.state = 'failed'; t.retry = performance.now() + (t.tries >= TRIES ? 60000 : 500 * 4 ** t.tries); this.onFail(t, error); }
     this.pump();
   }
-  dispose() { this.dead = true; this.blocks.map.clear(); for (const b of this.workers) b.w?.terminate(); this.workers.length = 0; this.running.clear(); this.queue.length = this.ripe.length = 0; }
+  dispose() { this.dead = true; this.packs.off.abort(); for (const b of this.workers) b.w?.terminate(); this.workers.length = 0; this.running.clear(); this.queue.length = this.ripe.length = 0; }
 }
