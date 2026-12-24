@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Paloma on Lake Zurich</title>
+<meta name="description" content="A realistic boat driving game in 3D on the lower Lake Zurich. You drive Paloma, a red 1972 runabout, from Zürich to Rapperswil past the real shores, islands and shallows. The lake bed, the hills and the buildings come from Swiss survey data; waves, wake, light and engine sound are simulated. Drive with the keyboard, touch or a gamepad, and choose the starting place on a map.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0d1a22">
+<link rel="stylesheet" href="zurichsee/src/app/style.css">
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/addons/"}}</script>
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="apple-mobile-web-app-title" content="Paloma">
+<meta property="og:title" content="Paloma on Lake Zurich">
+<meta property="og:description" content="Drive a red 1972 runabout on the real Lake Zurich.">
+<meta property="og:url" content="https://martinotschudi.github.io/paloma-lake-zurich/">
+<meta property="og:image" content="https://martinotschudi.github.io/paloma-lake-zurich/preview.jpg">
+<link rel="modulepreload" href="zurichsee/src/main.js">
+<link rel="modulepreload" href="vendor/three.module.js">
+<link rel="modulepreload" href="vendor/three.core.js">
+<link rel="modulepreload" href="zurichsee/src/ocean/index.js">
+<link rel="modulepreload" href="zurichsee/src/ocean/ocean-gpu.js">
+<link rel="modulepreload" href="src/gpu/pass.js">
+<link rel="modulepreload" href="zurichsee/src/ocean/spectrum.js">
+<link rel="modulepreload" href="zurichsee/src/ocean/lake-seas.js">
+<link rel="modulepreload" href="zurichsee/src/ocean/ocean-glsl.js">
+<link rel="modulepreload" href="src/ocean/lace.js">
+<link rel="modulepreload" href="zurichsee/src/water/raw-array.js">
+<link rel="modulepreload" href="zurichsee/src/ocean/ocean-cpu.js">
+<link rel="modulepreload" href="zurichsee/src/wake/index.js">
+<link rel="modulepreload" href="zurichsee/src/wake/wake-sim.js">
+<link rel="modulepreload" href="src/wake/gpu.js">
+<link rel="modulepreload" href="zurichsee/src/wake/window.js">
+<link rel="modulepreload" href="src/wake/fft.js">
+<link rel="modulepreload" href="src/wake/source.js">
+<link rel="modulepreload" href="src/wake/foam.js">
+<link rel="modulepreload" href="src/wake/noise.js">
+<link rel="modulepreload" href="src/wake/probe.js">
+<link rel="modulepreload" href="src/wake/glsl.js">
+<link rel="modulepreload" href="zurichsee/src/physics/lake-boat.js">
+<link rel="modulepreload" href="src/physics/boat.js">
+<link rel="modulepreload" href="src/physics/strips.js">
+<link rel="modulepreload" href="src/physics/ownwave.js">
+<link rel="modulepreload" href="src/physics/propulsion.js">
+<link rel="modulepreload" href="src/physics/outputs.js">
+<link rel="modulepreload" href="src/sky/index.js">
+<link rel="modulepreload" href="src/sky/sky.js">
+<link rel="modulepreload" href="src/sky/atmosphere.js">
+<link rel="modulepreload" href="src/sky/noise.js">
+<link rel="modulepreload" href="src/sky/clouds.js">
+<link rel="modulepreload" href="src/spray/index.js">
+<link rel="modulepreload" href="src/spray/spray.js">
+<link rel="modulepreload" href="src/spray/shaders.js">
+<link rel="modulepreload" href="src/spray/textures.js">
+<link rel="modulepreload" href="src/spray/optics.js">
+<link rel="modulepreload" href="src/spray/sheet.js">
+<link rel="modulepreload" href="src/spray/drops.js">
+<link rel="modulepreload" href="src/audio/index.js">
+<link rel="modulepreload" href="src/audio/boat-audio.js">
+<link rel="modulepreload" href="src/audio/dsp.js">
+<link rel="modulepreload" href="src/audio/recipes.js">
+<link rel="modulepreload" href="src/audio/engine-synth.js">
+<link rel="modulepreload" href="src/audio/water-synth.js">
+<link rel="modulepreload" href="src/boat/index.js">
+<link rel="modulepreload" href="src/boat/boat-model.js">
+<link rel="modulepreload" href="vendor/addons/loaders/GLTFLoader.js">
+<link rel="modulepreload" href="vendor/addons/utils/BufferGeometryUtils.js">
+<link rel="modulepreload" href="vendor/addons/utils/SkeletonUtils.js">
+<link rel="modulepreload" href="src/boat/materials.js">
+<link rel="modulepreload" href="src/boat/textures.js">
+<link rel="modulepreload" href="src/boat/lite.js">
+<link rel="modulepreload" href="zurichsee/src/water/index.js">
+<link rel="modulepreload" href="zurichsee/src/water/lake-water.js">
+<link rel="modulepreload" href="zurichsee/src/lake/place.js">
+<link rel="modulepreload" href="zurichsee/src/water/lake-swell.js">
+<link rel="modulepreload" href="zurichsee/src/water/lake-mirror.js">
+<link rel="modulepreload" href="zurichsee/src/water/optics.js">
+<link rel="modulepreload" href="zurichsee/src/water/lake-waves.js">
+<link rel="modulepreload" href="zurichsee/src/water/lake-bed.js">
+<link rel="modulepreload" href="zurichsee/src/lake/index.js">
+<link rel="modulepreload" href="zurichsee/src/lake/lake-map.js">
+<link rel="modulepreload" href="zurichsee/src/land/plt.js">
+<link rel="modulepreload" href="zurichsee/src/land/unpack.js">
+<link rel="modulepreload" href="zurichsee/src/lake/places.js">
+<link rel="modulepreload" href="zurichsee/src/lake/lake-texture.js">
+<link rel="modulepreload" href="zurichsee/src/lake/skies.js">
+<link rel="modulepreload" href="zurichsee/src/lake/hills.js">
+<link rel="modulepreload" href="zurichsee/src/land/land.js">
+<link rel="modulepreload" href="zurichsee/src/land/light.js">
+<link rel="modulepreload" href="zurichsee/src/land/ground.js">
+<link rel="modulepreload" href="zurichsee/src/land/shadow.js">
+<link rel="modulepreload" href="zurichsee/src/land/stream.js">
+<link rel="modulepreload" href="zurichsee/src/land/facade-data.js">
+<link rel="modulepreload" href="zurichsee/src/land/facade-styles.js">
+<link rel="modulepreload" href="zurichsee/src/land/codec.js">
+<link rel="modulepreload" href="zurichsee/src/land/backdrop.js">
+<link rel="modulepreload" href="src/app/post.js">
+<link rel="modulepreload" href="zurichsee/src/app/input.js">
+<link rel="modulepreload" href="zurichsee/src/app/camera.js">
+<link rel="modulepreload" href="zurichsee/src/app/hud.js">
+<link rel="modulepreload" href="zurichsee/src/app/chart.js">
+<link rel="modulepreload" href="zurichsee/src/app/store.js">
+<link rel="modulepreload" href="src/app/gpu-timer.js">
+<link rel="modulepreload" href="src/app/pace.js">
+<link rel="modulepreload" href="src/app/gauge.js">
+<link rel="modulepreload" href="zurichsee/src/land/houses.js">
+<link rel="modulepreload" href="zurichsee/src/land/facade-glsl.js">
+<link rel="modulepreload" href="zurichsee/src/land/trees.js">
+<link rel="modulepreload" href="zurichsee/src/land/tree-models.js">
+<link rel="modulepreload" href="zurichsee/src/land/tree-bake.js">
+<link rel="modulepreload" href="zurichsee/src/land/tree-glsl.js">
+<link rel="modulepreload" href="zurichsee/src/land/things.js">
+<link rel="modulepreload" href="zurichsee/src/land/thing-models.js">
+</head>
+<body>
+<canvas id="sea" aria-label="The lake and the boat. Drag to look around."></canvas>
+
+<section id="start" aria-labelledby="name">
+  <h1 id="name">Paloma on Lake Zurich</h1>
+  <p id="status" role="status">Loading the boat</p>
+  <progress id="load" max="1" aria-label="Loading" hidden></progress>
+  <div id="from" hidden>
+    <label for="place">Start at</label>
+    <div class="pair"><select id="place" class="place"></select><button id="placemap" type="button">Map</button></div>
+  </div>
+  <button id="go" class="main" type="button" hidden>Start the engine</button>
+  <button id="again" class="main" type="button" hidden>Reload the game</button>
+  <dl id="keys">
+    <div><dt><kbd>W</kbd> <kbd>S</kbd></dt><dd>Throttle lever. It stays where you leave it, and clicks into neutral.</dd></div>
+    <div><dt><kbd>A</kbd> <kbd>D</kbd></dt><dd>Steer</dd></div>
+    <div><dt><kbd>R</kbd> <kbd>F</kbd></dt><dd>Drive trim: about half out is fastest, in holds the bow down</dd></div>
+    <div><dt><kbd>Space</kbd></dt><dd>Lever to neutral</dd></div>
+    <div><dt><kbd>C</kbd></dt><dd>Change camera. Drag to look around, scroll to move closer.</dd></div>
+    <div><dt><kbd>M</kbd></dt><dd>Large map</dd></div>
+    <div><dt><kbd>H</kbd></dt><dd>Hide the readouts, or show them again</dd></div>
+  </dl>
+  <p id="touchkeys">Slide the lever on the right for throttle. Drag the wheel strip on the left to steer. Tap the small map to enlarge it.</p>
+</section>
+
+<div id="hud" hidden>
+  <div id="board">
+    <button id="mini" type="button" aria-label="Open the large map" aria-controls="chart" aria-expanded="false"><canvas id="minimap" aria-hidden="true"></canvas></button>
+    <div id="dials">
+      <p id="fast"><output id="speed" aria-live="off">0</output> <span>km/h</span></p>
+      <p id="close-to" class="small"><output id="near" aria-live="off"></output><br><output id="far" aria-live="off"></output></p>
+      <p class="small"><output id="rpm" aria-live="off">0</output> <span>rpm</span></p>
+      <p id="keel" class="small" data-state="deep"><span id="keelword">Under keel</span> <output id="depth" aria-live="off"></output></p>
+      <p class="small">Trim <output id="trim" aria-live="off">25</output> <span>%</span></p>
+      <p class="small">Heading <output id="heading" aria-live="off"></output></p>
+    </div>
+  </div>
+  <div id="leverbox"><span id="gear">Neutral</span><input id="lever" type="range" min="-100" max="100" value="0" step="1" aria-label="Throttle lever" orient="vertical"></div>
+  <div id="trimpad"><button id="trimout" type="button" aria-label="Drive out">Trim +</button><button id="trimin" type="button" aria-label="Drive in">Trim −</button></div>
+  <div id="wheelpad" role="slider" aria-label="Steering" aria-valuemin="-100" aria-valuemax="100" aria-valuenow="0" tabindex="-1"><i></i></div>
+  <nav>
+    <button id="view" type="button">Camera: <b>Chase</b></button>
+    <button id="menu" type="button" aria-expanded="false" aria-controls="panel">Settings</button>
+  </nav>
+</div>
+
+<div id="note" hidden><p id="notetext" role="status"></p><button id="afloat" type="button" hidden>Refloat the boat</button></div>
+
+<section id="chart" role="dialog" aria-label="Map of the lower lake" hidden>
+  <div id="sheet">
+    <canvas id="bigmap" tabindex="0" role="application" aria-label="Map, north up. The arrow keys move it, plus and minus zoom, 0 shows the whole lake."></canvas>
+    <div id="zoom"><button id="zoomin" type="button" aria-label="Zoom in">+</button><button id="zoomout" type="button" aria-label="Zoom out">−</button></div>
+    <button id="chartclose" type="button">Close the map</button>
+  </div>
+  <div id="chartbar">
+    <ul id="legend" aria-label="Depth of the water"><li><i></i>under 2 m</li><li><i></i>2 to 5 m</li><li><i></i>deeper</li><li id="caution">Not for navigation</li></ul>
+    <div class="row"><button id="whole" type="button">Whole lake</button><button id="toboat" type="button">Find the boat</button></div>
+    <div class="row travel"><label for="chartplace">Starting place</label><select id="chartplace" class="place"></select><button id="chartgo" class="main" type="button">Go there</button></div>
+  </div>
+</section>
+
+<form id="panel" hidden>
+  <div class="row travel"><label for="panelplace">Starting place</label><select id="panelplace" class="place"></select><button id="panelgo" type="button">Go there</button></div>
+  <fieldset id="seas"><legend>Water</legend></fieldset>
+  <fieldset id="skies"><legend>Light on 21 June</legend></fieldset>
+  <fieldset id="qualities"><legend>Picture quality</legend></fieldset>
+  <label class="row">Sound volume <input id="volume" type="range" min="0" max="100" value="80"></label>
+  <p id="silent">No sound? Switch off silent mode on the phone.</p>
+  <div class="row"><button id="engine" type="button">Stop the engine</button><button id="reset" type="button">Refloat the boat</button></div>
+  <details id="credits"><summary>Credits and data</summary>
+    <p>Shore, terrain, buildings, jetties, tree heights and aerial pictures: © swisstopo.</p>
+    <p>Depths: Geographisches Informationssystem des Kantons Zürich (GIS-ZH), Digitales Tiefenmodell Zürichsee 2026, processed.</p>
+    <p>3D engine: three.js, © 2010–2026 three.js authors, MIT licence.</p>
+    <p>The land, the lake bed, the shoreline, the buildings’ shapes and the aerial pictures are real survey data; house fronts, the look of single trees and moored boats, waves, wind and weather are generated.</p>
+    <p><strong>The depths and the map are not for navigation.</strong></p>
+  </details>
+  <div class="row leave"><button id="close" class="main" type="button">Back to the water</button></div>
+</form>
+<script type="module" src="zurichsee/src/main.js" onerror="document.getElementById('status').textContent='Part of the game did not load. Check the connection.';document.getElementById('status').className='bad';document.getElementById('again').hidden=false;document.getElementById('again').onclick=()=>location.reload()"></script>
+</body>
+</html>

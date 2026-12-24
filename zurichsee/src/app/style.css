@@ -1,0 +1,94 @@
+/* Same plates, type and red as the game on the open sea (../../../src/app/style.css). The lake adds the map, the figures around it and one warning colour, always with a word. */
+:root { color-scheme: dark; --plate: rgb(9 14 18 / .72); --solid: #0a0f13; --ink: #fff; --soft: #d3dade; --act: #c41b0a; --act-hi: #dc2a17; --warn: #ffc53d; --r: 10px; --r-in: 6px; --edge: 24px;
+  --left: max(var(--edge), env(safe-area-inset-left)); --right: max(var(--edge), env(safe-area-inset-right)); --top: max(var(--edge), env(safe-area-inset-top)); --bottom: max(var(--edge), env(safe-area-inset-bottom)); --high: 100vh; }
+@supports (height: 100dvh) { :root { --high: 100dvh; } }                                                    /* a phone's own bars come and go */
+* { box-sizing: border-box; min-width: 0; }
+html, body { height: 100%; margin: 0; overflow: hidden; background: #0d1a22; color: var(--ink); font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; overscroll-behavior: none; touch-action: none; }
+[hidden] { display: none !important; }
+#sea { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+#sea:active { cursor: grabbing; }
+p, dl, dd, h1, ul { margin: 0; } ul { padding: 0; list-style: none; }
+button, select { font: inherit; color: var(--ink); background: transparent; border: 1px solid rgb(255 255 255 / .55); border-radius: var(--r-in); min-height: 44px; padding: 0 16px; cursor: pointer; touch-action: manipulation; transition: background-color .15s; }
+button:hover, select:hover { background-color: rgb(255 255 255 / .12); } button:disabled { opacity: .55; cursor: default; }
+button.main { background: var(--act); border-color: var(--act); font-weight: 600; } button.main:hover:enabled { background: var(--act-hi); }
+select { flex: 1 1 160px; appearance: none; padding-right: 36px; text-overflow: ellipsis; background: no-repeat right 14px center / 12px 8px url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8' fill='none' stroke='%23fff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 1.5l5 5 5-5'/%3E%3C/svg%3E"); } option { background: #10181d; color: #fff; }
+:focus-visible { outline: 3px solid #fff; outline-offset: 2px; box-shadow: 0 0 0 7px rgb(9 14 18 / .85); }                       /* dark ring outside the white one: seen on any sky */
+
+/* Start */
+#start { position: fixed; left: var(--left); bottom: var(--bottom); width: min(440px, calc(100vw - 48px)); max-height: calc(var(--high) - 48px); overflow: auto; touch-action: pan-y; background: var(--plate); border-radius: var(--r); padding: 24px; }
+h1 { font: 600 36px/1.1 Baskerville, "Palatino Linotype", Palatino, Georgia, serif; text-wrap: balance; }                 /* close to the lettering on her side */
+#status { margin-top: 8px; color: var(--soft); min-height: 1.45em; }
+#status.bad { color: #ffd2ca; }
+#load { display: block; width: 100%; height: 6px; margin-top: 8px; appearance: none; border: 0; border-radius: 3px; overflow: hidden; background: rgb(255 255 255 / .22); } #load::-webkit-progress-bar { background: rgb(255 255 255 / .22); } #load::-webkit-progress-value { background: #fff; } #load::-moz-progress-bar { background: #fff; }
+#from { margin-top: 12px; } #from label { display: block; font-size: 15px; color: var(--soft); margin-bottom: 4px; } .pair { display: flex; gap: 8px; }
+#go, #again { margin-top: 12px; width: 100%; }
+#keys { margin-top: 24px; display: grid; gap: 8px; font-size: 15px; color: var(--soft); }
+#keys div { display: grid; grid-template-columns: 72px 1fr; gap: 12px; align-items: baseline; } #touchkeys { display: none; margin-top: 16px; font-size: 15px; color: var(--soft); }
+kbd { font: 600 13px/1 system-ui, sans-serif; color: var(--ink); border: 1px solid rgb(255 255 255 / .55); border-radius: 4px; padding: 4px 7px; display: inline-block; }
+#status.bad ~ #from, #status.bad ~ #keys, #status.bad ~ #touchkeys, body:has(#status.bad) #chart { display: none !important; }
+
+/* Readouts */
+#board { position: fixed; left: var(--left); bottom: var(--bottom); width: 320px; display: grid; gap: 8px; }
+#mini { display: block; width: 100%; height: 200px; padding: 0; border: 0; border-radius: var(--r); overflow: hidden; background: #20292d; } #minimap { display: block; width: 100%; height: 100%; }
+#dials { background: var(--plate); border-radius: var(--r); padding: 12px 16px; font-variant-numeric: tabular-nums; pointer-events: none; display: grid; grid-template-columns: 1fr auto; column-gap: 16px; align-items: end; }
+#speed { font-size: 44px; line-height: 1; font-weight: 600; } #fast { line-height: 1; } #dials .small { font-size: 15px; color: var(--soft); white-space: nowrap; } #dials .small output { color: var(--ink); } #dials p:nth-child(even) { min-width: 154px; } #near { font-weight: 600; }
+#keel[data-state=shallow], #keel[data-state=aground] { background: var(--warn); color: #1c1400 !important; font-weight: 600; border-radius: 4px; margin: 0 -8px; padding: 0 8px; } #keel:not([data-state=deep]) output { color: inherit !important; }
+#leverbox { position: fixed; right: var(--right); bottom: var(--bottom); background: var(--plate); border-radius: var(--r); padding: 12px; width: 96px; display: grid; justify-items: center; gap: 8px; font-size: 15px; }
+#lever { writing-mode: vertical-lr; direction: rtl; width: 44px; height: 168px; margin: 0; accent-color: var(--act-hi); cursor: ns-resize; touch-action: none; }
+#wheelpad, #trimpad, #silent { display: none; }
+#note { position: fixed; left: 50%; top: var(--top); transform: translateX(-50%); width: max-content; max-width: min(560px, calc(100vw - 48px)); display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 16px; background: var(--solid); border-radius: var(--r); padding: 10px 16px; z-index: 5; } #note:has(#afloat:not([hidden])) { z-index: 1; }
+nav { position: fixed; right: var(--right); top: var(--top); display: flex; gap: 8px; } nav button { background: var(--plate); border-color: transparent; } nav button:hover { background: rgb(9 14 18 / .9); } nav b { font-weight: 600; }
+
+/* Settings */
+#panel { position: fixed; right: var(--right); top: calc(var(--top) + 56px); width: min(420px, calc(100vw - 48px)); max-height: calc(var(--high) - 104px); overflow: auto; touch-action: pan-y; background: var(--solid); border-radius: var(--r); padding: 16px 20px; z-index: 2; display: grid; gap: 12px; margin: 0; }
+fieldset { border: 0; padding: 0; margin: 0; } legend { padding: 0 0 4px; font-weight: 600; }
+#skies, #qualities { display: grid; grid-template-columns: 3fr 2fr; column-gap: 12px; } fieldset label { display: flex; align-items: center; gap: 12px; min-height: 34px; cursor: pointer; } fieldset span { color: var(--soft); font-size: 15px; margin-left: auto; text-align: right; } input[type=radio] { width: 20px; height: 20px; margin: 0; accent-color: var(--act-hi); flex: none; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; } .row input { flex: 1; min-height: 32px; accent-color: var(--act-hi); } #panel .leave { position: sticky; bottom: -16px; margin: 0 -20px -16px; padding: 12px 20px 16px; background: var(--solid); border-top: 1px solid rgb(255 255 255 / .18); } #panel .leave button { flex: 1; } .travel label { font-weight: 600; } #panel .travel { gap: 4px 8px; } #panel .travel label { flex: 1 1 100%; }
+summary { min-height: 44px; display: flex; align-items: center; gap: 8px; cursor: pointer; font-weight: 600; border-radius: var(--r-in); } summary::-webkit-details-marker { display: none; } summary::before { content: ""; width: 8px; height: 8px; margin: 0 4px 0 2px; border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(-45deg); } details[open] summary::before { transform: rotate(45deg) translate(-2px, -2px); } #credits p { font-size: 15px; color: var(--soft); margin-bottom: 8px; } #credits strong { color: var(--ink); font-weight: 600; }
+
+/* Large map */
+#hud[inert], #start[inert] { visibility: hidden; }
+#chart { position: fixed; inset: var(--top) var(--right) var(--bottom) var(--left); z-index: 4; display: flex; flex-direction: column; background: var(--solid); border-radius: var(--r); overflow: hidden; }
+/* The map has a frame of its own: as part of a grid Safari gives it the height of the whole dialog, and it covers the bar under it. */
+#sheet { position: relative; flex: 1 1 0; min-height: 0; } #chartbar { flex: none; }
+#bigmap { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; background: #20292d; border-radius: var(--r) var(--r) 0 0; } #bigmap:active { cursor: grabbing; } #bigmap:focus-visible { outline-offset: -3px; box-shadow: none; }
+#chartclose, #zoom { position: absolute; right: 0; margin: 12px; } #chartclose { top: 0; } #zoom { bottom: 0; display: grid; gap: 8px; } #chartclose, #zoom button { background: rgb(9 14 18 / .86); } #zoom button { width: 44px; padding: 0; font-size: 22px; line-height: 1; } #chartclose:hover, #zoom button:hover { background: #26333a; }
+#chartbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; padding: 12px 16px; } #chartbar .row { gap: 8px; } #chartbar .travel { margin-left: auto; flex-wrap: nowrap; } #chartbar select { flex: 0 1 220px; } #chartbar label, #chartbar button { white-space: nowrap; flex: none; } #chartbar label { margin-right: 4px; }
+#legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 15px; color: var(--soft); } #legend li { display: flex; align-items: center; gap: 6px; } #legend i { width: 16px; height: 16px; border-radius: 3px; border: 1px solid rgb(255 255 255 / .55); }
+
+@media (pointer: fine) and (max-height: 700px) { #mini { height: 140px; } }
+@media (pointer: fine) and (max-width: 820px) { #board { width: 240px; } #mini { height: 160px; } }
+@media (pointer: fine) and (max-width: 820px), (pointer: coarse) and (max-width: 560px) { #dials { grid-template-columns: 1fr; } #dials p:nth-child(even) { min-width: 0; } #keel { order: 1; } #dials p:nth-child(6) { order: 2; } #close-to { order: 3; } #fast { margin-bottom: 4px; } }
+@media (pointer: coarse) {
+  :root { --edge: 16px; --col: min(40vw, 264px); }
+  #start { left: max(24px, env(safe-area-inset-left)); bottom: max(24px, env(safe-area-inset-bottom)); }
+  #keys { display: none; } #touchkeys { display: block; }
+  #board { display: contents; }
+  #wheelpad { display: block; position: fixed; left: var(--left); bottom: max(24px, env(safe-area-inset-bottom)); width: var(--col); height: 88px; border-radius: var(--r); background: var(--plate); touch-action: none; }
+  #wheelpad i { position: absolute; left: 50%; top: 12px; width: 64px; height: 64px; margin-left: -32px; border-radius: var(--r-in); background: var(--act); border: 2px solid rgb(255 255 255 / .7); }
+  #mini { position: fixed; left: var(--left); bottom: calc(max(24px, env(safe-area-inset-bottom)) + 96px); width: var(--col); height: 148px; }
+  #trimpad { display: grid; gap: 8px; position: fixed; right: calc(var(--right) + 104px); bottom: max(24px, env(safe-area-inset-bottom)); } #trimpad button { background: var(--plate); border-color: transparent; min-height: 48px; padding: 0 12px; touch-action: none; }
+  #dials { position: fixed; left: var(--left); top: var(--top); padding: 8px 12px; min-width: var(--col); } #speed { font-size: 32px; }
+  #leverbox { bottom: max(24px, env(safe-area-inset-bottom)); touch-action: none; cursor: ns-resize; } #lever { height: 200px; pointer-events: none; } fieldset label { min-height: 44px; }
+  #silent { display: block; font-size: 15px; color: var(--soft); }
+}
+@media (pointer: coarse) and (max-width: 560px) { #note { top: calc(var(--top) + 192px); } }
+@media (max-width: 480px) {
+  h1 { font-size: 28px; } nav { flex-direction: column; align-items: stretch; } #panel { top: 16px; max-height: calc(var(--high) - 32px); width: calc(100vw - 32px); right: 16px; }
+  #chart, #bigmap { border-radius: 0; } #chart { inset: 0; padding-bottom: env(safe-area-inset-bottom); } #chartclose { margin-top: max(12px, env(safe-area-inset-top)); } #chartbar .row, #chartbar .travel { flex: 1 1 100%; margin: 0; flex-wrap: wrap; } #chartbar select { flex: 1 1 140px; } #chartbar label { flex: 1 0 100%; margin: 0; } #chartbar .row button { flex: 1 1 auto; }
+}
+@media (max-height: 560px) {
+  #keys, #touchkeys { margin-top: 12px; } #lever { height: 120px; } h1 { font-size: 28px; } #start { padding: 16px 20px; max-height: calc(var(--high) - 32px); bottom: 16px; }
+  #chart, #bigmap { border-radius: 0; } #chart { inset: 0; padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); } #chartbar { padding: 8px 12px; gap: 8px 12px; } #legend { flex: 1 1 100%; font-size: 13px; gap: 2px 12px; } #panel { top: 16px; max-height: calc(var(--high) - 32px); }
+  #mini { height: 124px; }
+}
+@media (pointer: coarse) and (max-height: 560px) and (min-width: 640px) {
+  #note { left: calc(var(--left) + var(--col) + 8px); right: calc(var(--right) + 104px); top: calc(var(--top) + 52px); transform: none; width: auto; max-width: none; text-align: center; }      /* beside the readouts, under the buttons */
+  #mini { height: min(124px, calc(var(--high) - var(--top) - 231px)); }                                                          /* Safari's bars leave little: never under the readouts */
+}
+@media (pointer: coarse) and (max-height: 340px) and (min-width: 640px) {      /* Safari with its row of tabs: 292 px */
+  #dials { padding: 4px 12px; } #wheelpad { height: 60px; } #wheelpad i { top: 6px; width: 48px; height: 48px; margin-left: -24px; }
+  #mini { bottom: calc(max(24px, env(safe-area-inset-bottom)) + 68px); height: calc(var(--high) - var(--top) - 195px); }
+  #chartbar { padding: 4px 12px; gap: 4px 12px; }
+}
+@media (prefers-reduced-motion: reduce) { button, select { transition: none; } }
