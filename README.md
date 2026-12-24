@@ -6,7 +6,7 @@ A boat driving game for the browser. You drive Paloma, a red 1972 runabout, on t
 
 ![Paloma off Rapperswil](preview.jpg)
 
-It needs a browser with WebGL 2: a current Safari, Chrome, Edge or Firefox, on a phone or a computer. Loading takes about 65 MB on a phone, and each kilometre on the lake about 5 MB more, so use Wi-Fi.
+It needs a browser with WebGL 2: a current Safari, Chrome, Edge or Firefox, on a phone or a computer. Loading takes about 46 MB on a phone, and each kilometre on the lake about 5 MB more, so use Wi-Fi.
 
 **This is a game. Do not use it for navigation.**
 
